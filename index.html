@@ -1,0 +1,332 @@
+```html
+<!DOCTYPE html>
+<html>
+<head>
+<title>JPNCE Navigation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<style>
+body { font-family: Arial; background:#f5f5f5; margin:0; }
+
+header {
+  background: linear-gradient(135deg, #4CAF50, #2e7d32);
+  color: white;
+  padding: 18px;
+  text-align: center;
+  font-size: 20px;
+}
+
+.container { padding:20px; }
+
+select, button {
+  padding:10px;
+  margin:10px 0;
+  width:100%;
+  border-radius:8px;
+  border:none;
+}
+
+button {
+  background:#4CAF50;
+  color:white;
+  font-weight:bold;
+  transition:0.3s;
+}
+
+button:hover {
+  background:#2e7d32;
+  transform: scale(1.02);
+}
+
+.map {
+  position: relative;
+  margin-top: 20px;
+  overflow: hidden;
+  touch-action: none;
+}
+
+img, canvas {
+  width: 100%;
+  border-radius: 10px;
+  transform-origin: 0 0;
+}
+
+canvas {
+  position:absolute;
+  top:0;
+  left:0;
+}
+
+.result {
+  margin-top:15px;
+  background:white;
+  padding:10px;
+  border-radius:8px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h2>JPNCE Campus Navigation</h2>
+</header>
+
+<div class="container">
+
+<label>Current Location:</label>
+<select id="source"></select>
+
+<label>Destination:</label>
+<select id="destination"></select>
+
+<button onclick="findRoute()">Find Route</button>
+
+<button onclick="setFloor('ground')">Ground Floor</button>
+<button onclick="setFloor('first')">First Floor</button>
+<button onclick="setFloor('second')">Second Floor</button>
+<button onclick="setFloor('third')">Third Floor</button>
+
+<div class="map">
+  <img id="mapImage" src="maps/groundfloor.jpeg">
+  <canvas id="canvas"></canvas>
+</div>
+
+<div class="result" id="result"></div>
+
+</div>
+
+<script>
+
+// FLOOR MAPS
+const floorMaps = {
+  ground: "maps/groundfloor.jpeg",
+  first: "maps/firstfloor.jpeg",
+  second: "maps/secondfloor.jpeg",
+  third: "maps/thirdfloor.jpeg"
+};
+
+let currentFloor = "ground";
+
+// LOCATIONS
+const locations = {
+ground: ["Entrance","Exam Branch","Office","NXT Wave","Seminar Hall","Boys Toilets","Girls Waiting Room GF","NCC","Stairs A","Stairs B","Stairs C"],
+first: ["Training Cell","HOD ECE","HOD AIML","CAD Lab","Simulation Lab","Research Lab","Programming Lab","CSE Department","Database Lab","Girls Waiting Room FF","Staff Room CSE","Stairs A","Stairs B","Stairs C"],
+second: ["IQAC Cell","Civil HOD","Boys Common Room SF","English Lab","Drawing Hall","Mechanical Staff Room","Stairs A","Stairs B","Stairs C"],
+third: ["Chairman Chamber","Library Entrance","Library 305","Library 306","Library 307","Library 308","Library 309","Boys Toilets Third Floor","Stairs A","Stairs B","Stairs C"]
+};
+
+// COORDS
+const coords = {
+"Entrance":[500,600],"Exam Branch":[550,500],"Office":[550,450],"NXT Wave":[700,200],
+"Seminar Hall":[200,550],"Boys Toilets":[100,100],"Girls Waiting Room GF":[200,100],"NCC":[300,100],
+"Stairs A":[450,650],"Stairs B":[600,100],"Stairs C":[150,350],
+
+"Training Cell":[350,600],"HOD ECE":[150,200],"HOD AIML":[200,200],"CAD Lab":[300,100],
+"Simulation Lab":[350,100],"Research Lab":[400,100],"Programming Lab":[450,100],
+"CSE Department":[500,100],"Database Lab":[550,100],
+"Girls Waiting Room FF":[700,100],"Staff Room CSE":[700,300],
+
+"IQAC Cell":[150,100],"Civil HOD":[200,350],"Boys Common Room SF":[750,100],
+"English Lab":[650,500],"Drawing Hall":[600,350],"Mechanical Staff Room":[400,550],
+
+"Chairman Chamber":[150,100],"Library Entrance":[600,200],
+"Library 305":[400,200],"Library 306":[450,200],
+"Library 307":[500,200],"Library 308":[550,200],
+"Library 309":[600,200],"Boys Toilets Third Floor":[750,100]
+};
+
+// GRAPH
+const graph = {
+"Entrance":["Exam Branch"],
+"Exam Branch":["Entrance","Office"],
+"Office":["Exam Branch","Stairs A","Stairs B"],
+"Stairs A":["Office","Stairs A First"],
+"Stairs B":["Office","Stairs B First"],
+"Stairs C":["Seminar Hall","Stairs C First"],
+
+"Stairs A First":["Training Cell","Stairs A","Stairs A Second"],
+"Stairs B First":["CSE Department","Stairs B","Stairs B Second"],
+"Stairs C First":["HOD ECE","Stairs C","Stairs C Second"],
+
+"Stairs A Second":["Mechanical Staff Room","Stairs A First","Stairs A Third"],
+"Stairs B Second":["Drawing Hall","Stairs B First","Stairs B Third"],
+"Stairs C Second":["Civil HOD","Stairs C First","Stairs C Third"],
+
+"Stairs A Third":["Chairman Chamber","Stairs A Second"],
+"Stairs B Third":["Library Entrance","Stairs B Second"],
+"Stairs C Third":["Library 305","Stairs C Second"],
+
+"Chairman Chamber":["Stairs A Third"],
+"Library Entrance":["Library 309"],
+"Library 309":["Library 308","Boys Toilets Third Floor"],
+"Library 308":["Library 307"],
+"Library 307":["Library 306"],
+"Library 306":["Library 305"],
+"Library 305":["Stairs C Third"]
+};
+
+// HELPERS
+function setFloor(floor){
+  currentFloor = floor;
+  document.getElementById("mapImage").src = floorMaps[floor];
+}
+
+function getFloor(loc){
+  if(locations.ground.includes(loc)) return "ground";
+  if(locations.first.includes(loc)) return "first";
+  if(locations.second.includes(loc)) return "second";
+  if(locations.third.includes(loc)) return "third";
+  if(loc.includes("First")) return "first";
+  if(loc.includes("Second")) return "second";
+  if(loc.includes("Third")) return "third";
+  return "ground";
+}
+
+// DROPDOWN
+function populateDropdowns(){
+  let all = [...locations.ground,...locations.first,...locations.second,...locations.third];
+  all.forEach(l=>{
+    source.innerHTML += `<option>${l}</option>`;
+    destination.innerHTML += `<option>${l}</option>`;
+  });
+}
+
+// PATH
+function shortestPath(start,end){
+  let queue=[[start]], visited=new Set();
+  while(queue.length){
+    let path=queue.shift();
+    let node=path[path.length-1];
+    if(node===end) return path;
+    if(!visited.has(node)){
+      visited.add(node);
+      (graph[node]||[]).forEach(n=>queue.push([...path,n]));
+    }
+  }
+  return null;
+}
+
+// DRAW
+function drawPath(path){
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+
+  canvas.width = mapImage.clientWidth;
+  canvas.height = mapImage.clientHeight;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // start marker
+  let [sx,sy]=coords[path[0]]||[0,0];
+  ctx.beginPath();
+  ctx.arc(sx,sy,8,0,2*Math.PI);
+  ctx.fillStyle="green";
+  ctx.fill();
+
+  let i=0;
+
+  function animate(){
+    if(i>=path.length-1) return;
+
+    let current=path[i];
+    let next=path[i+1];
+
+    let floorNow=getFloor(current);
+
+    if(floorNow!==currentFloor){
+      setFloor(floorNow);
+      setTimeout(animate,400);
+      return;
+    }
+
+    let [x1,y1]=coords[current]||[0,0];
+    let [x2,y2]=coords[next]||[0,0];
+
+    // curve
+    ctx.beginPath();
+    ctx.moveTo(x1,y1);
+    ctx.quadraticCurveTo((x1+x2)/2,(y1+y2)/2-20,x2,y2);
+    ctx.strokeStyle="blue";
+    ctx.lineWidth=4;
+    ctx.stroke();
+
+    // smooth moving dot
+    let progress=0;
+
+    function moveDot(){
+      progress+=0.05;
+      let x=x1+(x2-x1)*progress;
+      let y=y1+(y2-y1)*progress;
+
+      ctx.beginPath();
+      ctx.arc(x,y,6,0,2*Math.PI);
+      ctx.fillStyle="red";
+      ctx.fill();
+
+      if(progress<1){
+        requestAnimationFrame(moveDot);
+      }
+    }
+
+    moveDot();
+
+    i++;
+    setTimeout(animate,300);
+  }
+
+  animate();
+}
+
+// MAIN
+function findRoute(){
+  let path=shortestPath(source.value,destination.value);
+  if(!path){
+    result.innerText="No path found";
+    return;
+  }
+  result.innerText="Path: "+path.join(" → ");
+  drawPath(path);
+}
+
+// INIT
+window.onload=populateDropdowns;
+
+// ZOOM + DRAG
+let scale=1,posX=0,posY=0,isDragging=false,startX,startY;
+
+const map=document.querySelector(".map");
+const img=document.getElementById("mapImage");
+const canvasEl=document.getElementById("canvas");
+
+map.addEventListener("wheel",e=>{
+  e.preventDefault();
+  scale+=e.deltaY*-0.001;
+  scale=Math.min(Math.max(1,scale),3);
+  updateTransform();
+});
+
+map.addEventListener("mousedown",e=>{
+  isDragging=true;
+  startX=e.clientX-posX;
+  startY=e.clientY-posY;
+});
+
+map.addEventListener("mousemove",e=>{
+  if(!isDragging) return;
+  posX=e.clientX-startX;
+  posY=e.clientY-startY;
+  updateTransform();
+});
+
+map.addEventListener("mouseup",()=>isDragging=false);
+
+function updateTransform(){
+  img.style.transform=`translate(${posX}px,${posY}px) scale(${scale})`;
+  canvasEl.style.transform=`translate(${posX}px,${posY}px) scale(${scale})`;
+}
+
+</script>
+
+</body>
+</html>
+```
